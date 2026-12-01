@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CampusLoop · Smart Locker & 3D Preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e2e8df;color:#153e36;font:16px/1.45 Inter,-apple-system,sans-serif}main{max-width:422px;margin:24px auto;background:#faf9f4;border-radius:24px;padding:24px}header,.row{display:flex;justify-content:space-between;gap:12px;align-items:center}header{border-bottom:1px solid #cbd8ce;padding-bottom:18px}header strong{font-size:22px}small,label{font-size:14px}h1{font-size:32px;margin:20px 0 6px}.pass{background:#e0e9d8;border-radius:18px;padding:18px;margin:20px 0}.pass strong{font-size:30px;letter-spacing:.05em}.pass p,p{margin:8px 0}button,input{font:inherit}button,a{color:#136753}button{cursor:pointer;border:0;border-radius:12px;background:#e7eee4;padding:12px;font-weight:650}.primary{background:#136753;color:white;width:100%;margin:16px 0 8px}.row button{font-size:13px}input[type=text]{display:block;width:100%;padding:12px;margin:6px 0;border:1px solid #718779;background:white;border-radius:8px;letter-spacing:.12em}output{display:block;min-height:44px;margin:10px 0;font-weight:600}.invalid{color:#943c20}footer{border-top:1px solid #cbd8ce;padding-top:12px;margin-top:15px}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:340px;overflow:auto;background:#f0f3ec;padding:10px;border-radius:8px}button:disabled{opacity:.55}a{display:block;margin:14px 0}button:focus-visible,input:focus-visible,a:focus-visible,canvas:focus-visible{outline:3px solid #af722e} [hidden]{display:none!important}
+.pass{display:grid;grid-template-columns:minmax(0,1fr) clamp(82px,34%,118px);align-items:center;gap:12px}
+.locker{position:relative;width:72%;justify-self:end;aspect-ratio:1/1.12;border:5px solid #677f70;border-radius:9px;background:#213d34;box-shadow:0 7px 12px #213d3426,inset 0 0 14px #0d221b90;perspective:260px}
+.locker::before{content:"";position:absolute;inset:auto 0 0;height:23%;background:linear-gradient(#49675a,#233f36);clip-path:polygon(12% 0,88% 0,100% 100%,0 100%)}
+.locker-door{position:absolute;inset:0;display:grid;place-items:center;border:1px solid #6d8474;border-radius:3px;background:linear-gradient(140deg,#aabcae,#779181);box-shadow:inset 0 0 0 3px #adbeaf;transform-origin:left center;transform-style:preserve-3d;transition:transform 620ms cubic-bezier(.2,.65,.24,1)}
+.locker-door::after{content:"";position:absolute;right:7px;bottom:25%;width:5px;height:21px;border-radius:3px;background:#38584d}
+.locker-door span{border-radius:3px;background:#f6e1b6;color:#3e4d3d;padding:2px 5px;font-size:11px;font-weight:700;letter-spacing:.04em;backface-visibility:hidden}
+.locker-lamp{position:absolute;left:50%;bottom:15%;width:32%;height:39%;transform:translateX(-50%);background:linear-gradient(#e8c27f,#e8c27f) center bottom / 72% 4px no-repeat,linear-gradient(#e8c27f,#e8c27f) center bottom / 3px 82% no-repeat}
+.locker-lamp::before{content:"";position:absolute;inset:0 0 auto;height:49%;background:#dfaa63;clip-path:polygon(23% 0,77% 0,100% 100%,0 100%)}
+.locker[data-stage="open"] .locker-door{transform:rotateY(-100deg)}
+.locker[data-stage="collected"] .locker-lamp{visibility:hidden}
+@media(prefers-reduced-motion:reduce){.locker-door{transition:none}}
+/* Tabs, API chips and WebGL viewer */
+[role=tablist]{display:flex;gap:6px;margin:16px 0 0;background:#e7eee4;padding:4px;border-radius:14px}
+[role=tab]{flex:1;font-size:13px;padding:10px 6px;background:transparent}
+[role=tab][aria-selected=true]{background:#136753;color:#fff}
+.viewer{position:relative;margin:14px 0 8px;border-radius:18px;overflow:hidden;background:#e0e9d8}
+canvas{display:block;width:100%;aspect-ratio:4/3;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+.hint{position:absolute;left:10px;bottom:8px;font-size:12px;color:#3f5f54;pointer-events:none}
+.seg{display:flex;gap:6px}.seg button{flex:1;font-size:13px}.seg button[aria-pressed=true]{background:#136753;color:#fff}
+.specs{background:#f0f3ec;border-radius:14px;padding:12px 14px;margin:10px 0;font-size:14px}.specs b{display:block;font-size:16px}
+.verdict{font-weight:700;margin-top:6px}.fits{color:#136753}.oversize{color:#943c20}
+.toggles{display:flex;flex-wrap:wrap;gap:4px 16px;margin:6px 0}
+</style>
+<main><header><strong>CampusLoop</strong><small>Lakeside Campus</small></header>
+
+<div role="tablist" aria-label="Demo views">
+  <button role="tab" id="tab-locker" aria-controls="panel-locker" aria-selected="true">Smart locker</button>
+  <button role="tab" id="tab-3d" aria-controls="panel-3d" aria-selected="false" tabindex="-1">3D size check</button>
+</div>
+
+<!-- ============ Panel 1: Smart locker (Web Audio API + Web Speech API) ============ -->
+<section role="tabpanel" id="panel-locker" aria-labelledby="tab-locker">
+<h1 id="title">Unlock locker.</h1><p>Collect Mei Ling’s study desk lamp at Block B, ground floor.</p>
+<section class="pass">
+  <div>
+    <small>Order CL-1042 · Pickup pass</small>
+    <div><strong>Locker B12</strong></div>
+    <p id="pass"></p>
+  </div>
+  <div class="locker" id="locker" aria-hidden="true">
+    <div class="locker-lamp"></div>
+    <div class="locker-door"><span>B12</span></div>
+  </div>
+</section>
+<form id="form"><label for="code">Six-digit pickup code</label><input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" required>
+<div class="row"><button type="button" id="expired">Try expired pass</button><button type="button" id="fresh">Get a fresh pass</button></div>
+<div class="toggles"><label><input id="sound" type="checkbox" checked> Play unlock sound</label><label><input id="voice" type="checkbox" checked> <span id="voiceLabel">Read prompts aloud</span></label></div>
+<button class="primary" id="unlock">Unlock B12</button></form>
+<output aria-live="polite" id="status"></output><button class="primary" id="collect" hidden>I collected my item</button>
+<a hidden id="receipt" href="#">Continue to the Figma receipt →</a>
+</section>
+
+<!-- ============ Panel 2: 3D size preview (WebGL) ============ -->
+<section role="tabpanel" id="panel-3d" aria-labelledby="tab-3d" hidden>
+<h1>Check the size.</h1><p>Rotate the item in 3D and compare it with the Locker B12 interior before you buy.</p>
+<div class="seg" role="group" aria-label="Item"><button id="item-desk" aria-pressed="true">Study desk</button><button id="item-lamp" aria-pressed="false">Desk lamp</button></div>
+<div class="viewer">
+  <canvas id="gl" tabindex="0" aria-label="3D preview. Drag or use arrow keys to rotate, plus and minus to zoom."></canvas>
+  <span class="hint">Drag to rotate · scroll / pinch keys + − to zoom</span>
+</div>
+<p id="glFallback" class="invalid" hidden>WebGL is not available in this browser, so the 3D preview cannot be shown.</p>
+<div class="toggles"><label><input id="outline" type="checkbox" checked> Show Locker B12 outline</label><label><input id="spin" type="checkbox" checked> Auto-rotate</label></div>
+<div class="specs" aria-live="polite" id="specs"></div>
+<div class="row"><button id="resetView">Reset view</button><button id="readSpecs">🔊 Read details aloud</button></div>
+</section>
+
+<footer><small>Alpha demo · Locker hardware and scan input are simulated. Built only with browser-standard APIs: WebGL, Web Audio API and Web Speech API (no libraries).</small><p><button id="reset">Restart demo</button></p><details><summary>View the running JavaScript</summary><pre id="source"></pre></details></footer></main>
+
+<script id="logic">
+const el = id => document.getElementById(id);
+el('receipt').href = 'https://www.figma.com/proto/BPhR2rRV48TtDd4196AT51/CampusLoop?node-id=61-1864';
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ===================== Tabs ===================== */
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function showTab(tab) {
+  tabs.forEach(t => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+    el(t.getAttribute('aria-controls')).hidden = !on;
+  });
+  if (tab.id === 'tab-3d') startViewer(); else stopViewer();
+}
+tabs.forEach(t => {
+  t.onclick = () => showTab(t);
+  t.onkeydown = e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const next = tabs[(tabs.indexOf(t) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    next.focus(); showTab(next);
+  };
+});
+
+/* ===================== Web Speech API ===================== */
+const speechSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+if (!speechSupported) {
+  el('voice').checked = false; el('voice').disabled = true; el('readSpecs').disabled = true;
+  el('voiceLabel').textContent = 'Voice prompts unavailable on this browser';
+}
+function speak(text) {
+  if (!speechSupported) return;
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'en-GB';
+  utterance.rate = 0.95;
+  const voice = speechSynthesis.getVoices().find(v => v.lang.startsWith('en'));
+  if (voice) utterance.voice = voice;
+  speechSynthesis.speak(utterance);
+}
+const voicePrompt = text => { if (el('voice').checked) speak(text); };
+
+/* ===================== Web Audio API ===================== */
+async function playUnlockSound() {
+  const audio = new AudioContext();
+  try {
+    await audio.resume();
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.connect(gain);
+    gain.connect(audio.destination);
+    oscillator.frequency.setValueAtTime(540, audio.currentTime);
+    oscillator.frequency.setValueAtTime(810, audio.currentTime + 0.11);
+    gain.gain.setValueAtTime(0.12, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.35);
+    oscillator.onended = () => audio.close();
+    oscillator.start();
+    oscillator.stop(audio.currentTime + 0.35);
+  } catch (error) {
+    await audio.close();
+    throw error;
+  }
+}
+
+/* ===================== Smart locker flow ===================== */
+const lifetime = 5 * 60 * 1000;
+const expiredCode = '170042';
+let activePass;
+let stage;
+
+function setStage(nextStage) {
+  stage = nextStage;
+  el('locker').dataset.stage = nextStage;
+}
+function renderCountdown() {
+  if (stage !== 'ready') return;
+  const left = activePass.expires - Date.now();
+  el('pass').classList.toggle('invalid', left <= 0);
+  if (left <= 0) { el('pass').textContent = 'Pickup code ' + activePass.code + ' · expired'; return; }
+  const s = Math.ceil(left / 1000);
+  el('pass').textContent = 'Pickup code ' + activePass.code + ' · expires in ' +
+    String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+function issuePass(first = false) {
+  const random = crypto.getRandomValues(new Uint32Array(1))[0];
+  let code = first ? '482610' : String(100000 + random % 900000);
+  if (code === expiredCode || code === activePass?.code) code = code === '999999' ? '100000' : String(Number(code) + 1);
+  activePass = { code, expires: Date.now() + lifetime };
+  el('code').value = code;
+  renderCountdown();
+}
+setInterval(renderCountdown, 1000);
+function feedback(message, invalid = false) {
+  el('status').textContent = message;
+  el('status').classList.toggle('invalid', invalid);
+}
+function validatePass(code, now) {
+  if (code === expiredCode || (code === activePass.code && now >= activePass.expires)) return 'Pass expired. Get a fresh pass to unlock B12.';
+  if (code !== activePass.code) return 'Code not recognised. Check the six digits on your pickup pass.';
+  return '';
+}
+el('form').onsubmit = event => {
+  event.preventDefault();
+  if (stage !== 'ready') return;
+  const error = validatePass(el('code').value.trim(), Date.now());
+  if (error) { feedback(error, true); voicePrompt(error); return; }
+  setStage('open');
+  el('title').textContent = 'Locker unlocked.';
+  el('pass').textContent = 'Pass accepted · Locker B12 open';
+  el('pass').classList.remove('invalid');
+  el('form').hidden = true;
+  el('collect').hidden = false;
+  feedback('B12 is open. Take your lamp and close the locker door.');
+  if (el('sound').checked) playUnlockSound().catch(() => {
+    if (stage === 'open') feedback('B12 is open. Audio unavailable on this device.');
+  });
+  // Speak after the 350 ms chime so the two audio cues do not overlap.
+  setTimeout(() => { if (stage === 'open') voicePrompt('Locker B12 is open. Collect your lamp and close the door.'); }, el('sound').checked ? 450 : 0);
+};
+el('expired').onclick = () => { el('code').value = expiredCode; feedback('Expired sample loaded. Select Unlock B12 to test it.'); };
+el('fresh').onclick = () => { issuePass(); feedback('New pass issued. Your item is ready for collection.'); };
+el('collect').onclick = () => {
+  if (stage !== 'open') return;
+  setStage('collected');
+  el('collect').hidden = true;
+  el('title').textContent = 'All collected.';
+  el('pass').textContent = 'Pass redeemed · Order complete';
+  el('receipt').hidden = false;
+  feedback('Collected · Study desk lamp · RM 25.00');
+  voicePrompt('Collection confirmed. Thank you for using CampusLoop.');
+};
+function restart() {
+  if (speechSupported) speechSynthesis.cancel();
+  setStage('ready');
+  issuePass(true);
+  el('form').hidden = false;
+  el('collect').hidden = el('receipt').hidden = true;
+  el('title').textContent = 'Unlock locker.';
+  feedback('Ready for collection.');
+  resetView();
+}
+
+/* ===================== WebGL 3D size preview ===================== */
+// Real-world sizes in centimetres. Each part: [centreX, centreY, centreZ, width, height, depth, colour]
+const LOCKER = { name: 'Locker B12', dims: [42, 55, 45] }; // interior W × H × D
+const ITEMS = {
+  desk: { name: 'Study desk', price: 'RM 60.00', dims: [110, 75, 60], parts: [
+    [0, 73, 0, 110, 4, 60, '#c19468'],
+    [-51, 35.5, -26, 5, 71, 5, '#7c5a3c'], [51, 35.5, -26, 5, 71, 5, '#7c5a3c'],
+    [-51, 35.5, 26, 5, 71, 5, '#7c5a3c'], [51, 35.5, 26, 5, 71, 5, '#7c5a3c'],
+    [30, 65, 0, 40, 12, 54, '#a97c52'], [30, 65, 27.5, 10, 2, 1.5, '#38584d']
+  ]},
+  lamp: { name: 'Desk lamp', price: 'RM 25.00', dims: [22, 50, 22], parts: [
+    [0, 1.5, 0, 18, 3, 18, '#2f5f52'],
+    [0, 21, 0, 2.5, 36, 2.5, '#88a094'],
+    [0, 44, 0, 22, 12, 22, '#dfaa63']
+  ]}
+};
+const fitsLocker = dims => {
+  const a = [...dims].sort((x, y) => x - y), b = [...LOCKER.dims].sort((x, y) => x - y);
+  return a.every((v, i) => v <= b[i]);
+};
+
+// Column-major 4×4 matrix helpers
+const M = {
+  mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
+  perspective(fov, aspect, near, far) { const t = 1 / Math.tan(fov / 2); return new Float32Array([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]); },
+  translate(x, y, z) { return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]); },
+  scale(s) { return new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1]); },
+  rotX(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]); },
+  rotY(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]); }
+};
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+const VERTEX_SHADER = `
+attribute vec3 aPos; attribute vec3 aNormal; attribute vec3 aColor;
+uniform mat4 uMVP; uniform mat4 uRotation;
+varying vec3 vColor; varying vec3 vNormal;
+void main() {
+  gl_Position = uMVP * vec4(aPos, 1.0);
+  vNormal = (uRotation * vec4(aNormal, 0.0)).xyz;
+  vColor = aColor;
+}`;
+const FRAGMENT_SHADER = `
+precision mediump float;
+varying vec3 vColor; varying vec3 vNormal; uniform float uLit;
+void main() {
+  float diffuse = max(dot(normalize(vNormal), normalize(vec3(0.4, 0.8, 0.5))), 0.0);
+  gl_FragColor = vec4(mix(vColor, vColor * (0.45 + 0.65 * diffuse), uLit), 1.0);
+}`;
+
+const canvas = el('gl');
+let gl, program, meshes = {}, frame = 0, glReady = false;
+let current = 'desk', yaw = -0.6, pitch = 0.35, zoom = 1;
+
+function addBox(verts, idx, [cx, cy, cz, w, h, d, hex]) {
+  const [r, g, b] = rgb(hex), x = w / 2, y = h / 2, z = d / 2;
+  const faces = [
+    [[1, 0, 0], [[x, -y, -z], [x, y, -z], [x, y, z], [x, -y, z]]],
+    [[-1, 0, 0], [[-x, -y, z], [-x, y, z], [-x, y, -z], [-x, -y, -z]]],
+    [[0, 1, 0], [[-x, y, -z], [-x, y, z], [x, y, z], [x, y, -z]]],
+    [[0, -1, 0], [[-x, -y, z], [-x, -y, -z], [x, -y, -z], [x, -y, z]]],
+    [[0, 0, 1], [[-x, -y, z], [x, -y, z], [x, y, z], [-x, y, z]]],
+    [[0, 0, -1], [[x, -y, -z], [-x, -y, -z], [-x, y, -z], [x, y, -z]]]
+  ];
+  for (const [n, corners] of faces) {
+    const base = verts.length / 9;
+    for (const p of corners) verts.push(cx + p[0], cy + p[1], cz + p[2], ...n, r, g, b);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+}
+function lockerOutline(colour) {
+  const [w, h, d] = LOCKER.dims, [r, g, b] = rgb(colour), x = w / 2, z = d / 2;
+  const c = [[-x, 0, -z], [x, 0, -z], [x, 0, z], [-x, 0, z], [-x, h, -z], [x, h, -z], [x, h, z], [-x, h, z]];
+  const edges = [0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7];
+  return edges.flatMap(i => [...c[i], 0, 1, 0, r, g, b]);
+}
+function buildMesh(item) {
+  const verts = [], idx = [];
+  addBox(verts, idx, [0, -0.6, 0, item.dims[0] + 40, 1, item.dims[2] + 40, '#d3ddd0']); // floor
+  item.parts.forEach(p => addBox(verts, idx, p));
+  const lines = lockerOutline(fitsLocker(item.dims) ? '#136753' : '#c0502a');
+  const upload = (target, data) => { const buf = gl.createBuffer(); gl.bindBuffer(target, buf); gl.bufferData(target, data, gl.STATIC_DRAW); return buf; };
+  return {
+    vbo: upload(gl.ARRAY_BUFFER, new Float32Array(verts)),
+    ibo: upload(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx)), count: idx.length,
+    lineVbo: upload(gl.ARRAY_BUFFER, new Float32Array(lines)), lineCount: lines.length / 9
+  };
+}
+function compile(type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source); gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+  return shader;
+}
+function initGL() {
+  gl = canvas.getContext('webgl', { antialias: true });
+  if (!gl) return false;
+  program = gl.createProgram();
+  gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX_SHADER));
+  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
+  gl.linkProgram(program);
+  gl.useProgram(program);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0.878, 0.914, 0.847, 1); // #e0e9d8
+  for (const key in ITEMS) meshes[key] = buildMesh(ITEMS[key]);
+  return true;
+}
+function bindAttributes(buffer) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  [['aPos', 0], ['aNormal', 12], ['aColor', 24]].forEach(([name, offset]) => {
+    const loc = gl.getAttribLocation(program, name);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 36, offset);
+  });
+}
+function draw() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  const item = ITEMS[current], mesh = meshes[current];
+  const rotation = M.mul(M.rotX(pitch), M.rotY(yaw));
+  const model = M.mul(rotation, M.mul(M.scale(0.01), M.translate(0, -item.dims[1] / 2, 0)));
+  const distance = Math.max(...item.dims) / 100 * 2.1 / zoom;
+  const mvp = M.mul(M.perspective(0.75, w / h, 0.05, 20), M.mul(M.translate(0, 0, -distance), model));
+  gl.uniformMatrix4fv(gl.getUniformLocation(program, 'uMVP'), false, mvp);
+  gl.uniformMatrix4fv(gl.getUniformLocation(program, 'uRotation'), false, rotation);
+
+  gl.uniform1f(gl.getUniformLocation(program, 'uLit'), 1);
+  bindAttributes(mesh.vbo);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+  gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+
+  if (el('outline').checked) {
+    gl.uniform1f(gl.getUniformLocation(program, 'uLit'), 0);
+    gl.disable(gl.DEPTH_TEST); // keep the locker outline visible inside the item
+    bindAttributes(mesh.lineVbo);
+    gl.drawArrays(gl.LINES, 0, mesh.lineCount);
+    gl.enable(gl.DEPTH_TEST);
+  }
+}
+function loop() {
+  if (el('spin').checked) yaw += 0.006;
+  draw();
+  frame = requestAnimationFrame(loop);
+}
+function startViewer() {
+  if (!glReady) {
+    try { glReady = initGL(); } catch (e) { console.error(e); glReady = false; }
+    if (!glReady) { el('glFallback').hidden = false; canvas.hidden = true; return; }
+  }
+  cancelAnimationFrame(frame);
+  loop();
+}
+function stopViewer() { cancelAnimationFrame(frame); frame = 0; }
+
+function itemSummary() {
+  const item = ITEMS[current], [w, h, d] = item.dims, fits = fitsLocker(item.dims);
+  return { item, w, h, d, fits };
+}
+function renderSpecs() {
+  const { item, w, h, d, fits } = itemSummary();
+  const [lw, lh, ld] = LOCKER.dims;
+  el('specs').innerHTML =
+    '<b>' + item.name + ' · ' + item.price + '</b>' +
+    w + ' × ' + d + ' × ' + h + ' cm (W × D × H)<br>' +
+    'Locker B12 interior: ' + lw + ' × ' + ld + ' × ' + lh + ' cm' +
+    '<div class="verdict ' + (fits ? 'fits">✓ Fits Locker B12 · smart-locker hand-off' : 'oversize">✕ Oversized · arrange a campus meet-up') + '</div>';
+}
+function selectItem(key) {
+  current = key;
+  ['desk', 'lamp'].forEach(k => el('item-' + k).setAttribute('aria-pressed', k === key));
+  renderSpecs();
+  if (glReady && !frame) draw();
+}
+function resetView() {
+  yaw = -0.6; pitch = 0.35; zoom = 1;
+  el('spin').checked = !reducedMotion;
+  if (glReady && !el('panel-3d').hidden) draw();
+}
+el('item-desk').onclick = () => selectItem('desk');
+el('item-lamp').onclick = () => selectItem('lamp');
+el('resetView').onclick = resetView;
+el('readSpecs').onclick = () => {
+  const { item, w, h, d, fits } = itemSummary();
+  speak(item.name + ', ' + item.price.replace('RM ', '') + ' ringgit. ' + w + ' by ' + d + ' by ' + h + ' centimetres. ' +
+    (fits ? 'This item fits locker B12, so you can collect it from the smart locker.' : 'This item is too large for a locker. Please arrange a meet-up on campus.'));
+};
+
+// Pointer, wheel and keyboard controls
+let drag = null;
+const clampPitch = p => Math.max(-0.15, Math.min(1.35, p));
+canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); el('spin').checked = false; });
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return;
+  yaw += (e.clientX - drag.x) * 0.01;
+  pitch = clampPitch(pitch + (e.clientY - drag.y) * 0.01);
+  drag = { x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('pointerup', () => { drag = null; });
+canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.6, Math.min(2.2, zoom * (e.deltaY < 0 ? 1.1 : 0.9))); }, { passive: false });
+canvas.addEventListener('keydown', e => {
+  const actions = {
+    ArrowLeft: () => yaw -= 0.15, ArrowRight: () => yaw += 0.15,
+    ArrowUp: () => pitch = clampPitch(pitch - 0.1), ArrowDown: () => pitch = clampPitch(pitch + 0.1),
+    '+': () => zoom = Math.min(2.2, zoom * 1.1), '=': () => zoom = Math.min(2.2, zoom * 1.1), '-': () => zoom = Math.max(0.6, zoom * 0.9)
+  };
+  if (!actions[e.key]) return;
+  e.preventDefault(); el('spin').checked = false; actions[e.key]();
+});
+
+el('reset').onclick = restart;
+renderSpecs();
+restart();
+el('source').textContent = el('logic').textContent.trim();
+</script></html>
